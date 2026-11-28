@@ -1,0 +1,1650 @@
+; CUMULATIVE COMMIT 2 — Commit 2 — Highway gameplay
+; This file includes all code from the previous commit(s).
+
+cpu 8086
+bits 16
+org 100h
+
+        jmp start
+
+%define PAIR(c) ((c)*257)    ; same colour in both bytes of a word
+
+BLACK   equ 0
+LGRAY   equ 7
+DGRAY   equ 8
+WHITE   equ 15
+SKY1    equ 16
+SKY2    equ 17
+SKY3    equ 18
+HAZE    equ 19
+SIDEW   equ 20
+ROAD    equ 21
+ORANGE  equ 22
+ORANGEH equ 23
+ORANGED equ 24
+PANEL   equ 25
+PANEL2  equ 26
+RED     equ 27
+GREEN   equ 28
+YELLOW  equ 29
+NAVY    equ 30
+TAIL    equ 31
+CWHITE  equ 32
+CRED    equ 33
+CBLUE   equ 34
+CTEAL   equ 35
+CGREEN  equ 36
+BAYCOL  equ 37
+ASPH    equ 38
+SHADOW  equ 39
+B0      equ 40
+B1      equ 41
+B2      equ 42
+B3      equ 43
+B4      equ 44
+B5      equ 45
+WINDK   equ 46
+WINLT   equ 47
+SHOP    equ 48
+EDGE    equ 49
+TREE    equ 50
+TREE2   equ 51
+FENCE   equ 52
+NEEDLE  equ 53
+AGOFF   equ 54
+AGON    equ 55
+LANEBG  equ 56
+LANEON  equ 57
+LANEOFF equ 58
+HAZOFF  equ 59
+WHEELC  equ 60
+HUBC    equ 61
+DOTB    equ 62
+DOTY    equ 63
+DOTG    equ 64
+DOTR    equ 65
+OFFCOL  equ 66
+B6      equ 67
+B7      equ 68
+B0D     equ 69
+B1D     equ 70
+B2D     equ 71
+B3D     equ 72
+B4D     equ 73
+B5D     equ 74
+B6D     equ 75
+B7D     equ 76
+SKY4    equ 77
+SKY5    equ 78
+SKY6    equ 79
+SKY7    equ 80
+SKY8    equ 81
+SKY9    equ 82
+ROADMARK equ 83
+ROAD_EDGE equ 84
+TIRE    equ 85
+BARK    equ 86
+LEAFHI  equ 87
+GRASS   equ 88
+MARK2   equ 89
+DASHCY  equ 90
+STEEL   equ 91
+WALLC   equ 92
+WALLT   equ 93
+WALLS   equ 94
+SIGNB   equ 95
+WINFAR  equ 96
+SIGR    equ 97
+SIGY    equ 98
+SIGG    equ 99
+PAL_N   equ 84
+
+PAT_LEN equ 11
+NVEH    equ 8
+GAPZ    equ 100
+RING    equ NVEH*GAPZ
+PKOFF   equ 60
+SET_N   equ 12
+
+; START-UP
+start:
+        mov byte [bike_mode],0
+        mov ax,cs
+        add ax,1000h
+        mov [bufseg],ax
+
+        mov ax,0013h
+        int 10h
+
+        mov ax,1130h
+        mov bh,3
+        int 10h
+        mov [fontoff],bp
+        mov [fontseg],es
+        mov ax,cs
+        mov es,ax
+
+        call set_palette
+        call init_tabs
+        call hook_interrupts
+
+; MAIN MENU
+menu:
+        mov word [speed],0
+        mov word [fuel],100
+        mov word [lane],1
+        mov word [lane_f],8
+        mov word [view_lane],8
+        mov word [steer],0
+        mov byte [throtphase],0
+        mov byte [braking],0
+        mov word [rpm],900
+        mov word [ind_timer],0
+        mov word [msg_timer],0
+        mov word [plane],1
+        mov byte [rev],0
+        mov byte [lastkey],0
+.loop:
+        call wait_frame
+        mov ax,[cam]
+        add ax,2
+        and ax,255
+        mov [cam],ax
+        inc word [fcnt]
+        call draw_menu
+        call blit
+        mov al,[lastkey]
+        or al,al
+        jz .loop
+        mov byte [lastkey],0
+        cmp al,02h
+        je .go_hw
+        cmp al,03h
+        je .go_pk
+        cmp al,04h
+        je .go_set
+        cmp al,14h
+        jne .bike_key
+        mov byte [bike_mode],0
+        jmp .loop
+.bike_key:
+        cmp al,30h
+        jne .exit_key
+        mov byte [bike_mode],1
+        jmp .loop
+.exit_key:
+        cmp al,01h
+        je .quit
+        jmp .loop
+.go_hw: jmp start_highway
+.go_pk: jmp start_parking
+.go_set: jmp settings
+.quit:  jmp exit_game
+
+settings:
+        mov byte [lastkey],0
+.loop:
+        call wait_frame
+        mov ax,[cam]
+        add ax,2
+        and ax,255
+        mov [cam],ax
+        call draw_settings
+        call blit
+        mov al,[lastkey]
+        or al,al
+        jz .loop
+        mov byte [lastkey],0
+        jmp menu
+
+draw_settings:
+        call draw_street
+        call clear_ground
+        mov ax,8
+        mov bx,8
+        mov cx,304
+        mov dx,184
+        mov si,ORANGE
+        call rect
+        mov ax,10
+        mov bx,10
+        mov cx,300
+        mov dx,180
+        mov si,BLACK
+        call rect
+        mov ax,96
+        mov bx,16
+        mov dl,YELLOW
+        call setpos
+        mov si,s_set_t
+        call print2
+        xor bp,bp
+        mov word [ee],36
+.l:     mov ax,24
+        mov bx,[ee]
+        mov dl,WHITE
+        call setpos
+        mov bx,bp
+        mov si,[set_lines+bx]
+        call print
+        add word [ee],11
+        add bp,2
+        cmp bp,SET_N*2
+        jb .l
+        mov si,s_set_back
+        mov bx,172
+        mov dl,LGRAY
+        call center_print
+        ret
+
+; HIGHWAY LEVEL
+start_highway:
+        mov word [speed],0
+        mov word [lane],1
+        mov word [lane_f],8
+        mov word [view_lane],8
+        mov word [steer],0
+        mov byte [throtphase],0
+        mov word [ind_timer],0
+        mov word [maxlane],2
+        mov word [maxspeed],200
+        mov word [accel],2
+        mov word [brake],2
+        mov word [dist],0
+        mov word [dist_acc],0
+        mov word [score],0
+        mov word [fuel],100
+        mov word [time_left],60
+        mov word [time_max],60
+        mov word [cam_acc],0
+        mov word [msg_timer],0
+        xor si,si
+        mov ax,300
+.ini:   mov [car_z+si],ax
+        mov dx,[pat+si]
+        mov [car_lane+si],dx
+        mov dx,[ptype+si]
+        mov [car_type+si],dx
+        mov dx,[pcol+si]
+        mov [car_col+si],dx
+        add ax,GAPZ
+        add si,2
+        cmp si,NVEH*2
+        jb .ini
+        mov word [pat_idx],NVEH
+        mov word [zfar],0
+        mov byte [mode_done],0
+        mov byte [rev],0
+        mov byte [gear_state],'P'
+        mov byte [sec_flag],0
+        mov word [ticks],0
+
+hw_loop:
+        call wait_frame
+        mov [steps],ax
+.s:     call drive_input
+        call hw_update
+        cmp byte [mode_done],0
+        jne .d
+        dec word [steps]
+        jnz .s
+.d:     call hw_draw
+        call blit
+        cmp byte [mode_done],0
+        je hw_loop
+        call show_result
+        jmp menu
+
+hw_update:
+        inc word [fcnt]
+        call slide_update
+        call update_steering
+
+        mov ax,[cam_acc]
+        add ax,[speed]
+        mov dx,ax
+        mov cl,6
+        shr ax,cl
+        mov [cam_inc],ax
+        add ax,[cam]
+        and ax,255
+        mov [cam],ax
+        and dx,63
+        mov [cam_acc],dx
+
+        cmp byte [rev],0
+        je .fwd
+        mov ax,[cam]
+        sub ax,2
+        and ax,255
+        mov [cam],ax
+.fwd:
+        mov ax,[cam_inc]
+        dec ax
+        cmp byte [rev],0
+        je .dv
+        mov ax,-2
+.dv:    cmp ax,0
+        jge .dvok
+        cmp word [zfar],1000
+        jb .dvok
+        xor ax,ax
+.dvok:  mov [dtv],ax
+        mov word [zfar],0
+        xor si,si
+.car:
+        mov ax,[car_z+si]
+        sub ax,[dtv]
+        mov [car_z+si],ax
+        cmp ax,[zfar]
+        jbe .zf
+        mov [zfar],ax
+.zf:    cmp ax,54
+        ja .next
+        cmp ax,44
+        jbe .respawn
+        mov bx,[car_lane+si]
+        cmp bx,[lane]
+        jne .next
+        call collide
+.respawn:
+        add word [car_z+si],RING
+        mov bx,[pat_idx]
+        shl bx,1
+        mov ax,[pat+bx]
+        mov [car_lane+si],ax
+        mov ax,[ptype+bx]
+        mov [car_type+si],ax
+        mov ax,[pcol+bx]
+        mov [car_col+si],ax
+        mov ax,[pat_idx]
+        inc ax
+        cmp ax,PAT_LEN
+        jb .p1
+        xor ax,ax
+.p1:    mov [pat_idx],ax
+.next:  add si,2
+        cmp si,NVEH*2
+        jb .car
+
+        mov ax,[dist_acc]
+        add ax,[speed]
+.dl:    cmp ax,130
+        jb .dd
+        sub ax,130
+        inc word [dist]
+        add word [score],10
+        jmp .dl
+.dd:    mov [dist_acc],ax
+
+        cmp byte [rev],0
+        je .norev
+        test word [fcnt],7
+        jnz .norev
+        cmp word [dist],0
+        je .norev
+        dec word [dist]
+.norev:
+        cmp byte [sec_flag],0
+        je .nosec
+        mov byte [sec_flag],0
+        call do_second
+.nosec:
+        cmp word [msg_timer],0
+        je .nomsg
+        dec word [msg_timer]
+.nomsg:
+        cmp word [dist],1000
+        jb .ret
+        mov word [dist],1000
+        mov byte [mode_done],1
+.ret:   ret
+
+collide:
+        mov word [speed],0
+        mov ax,[score]
+        cmp ax,50
+        jae .sub
+        xor ax,ax
+        jmp .st
+.sub:   sub ax,50
+.st:    mov [score],ax
+        mov word [msg_timer],36
+        ret
+
+; called once per second (flag set by the timer ISR)
+do_second:
+        cmp word [time_left],0
+        je .t0
+        dec word [time_left]
+.t0:
+        mov ax,[speed]
+        or ax,ax
+        jz .nofuel
+        xor dx,dx
+        mov bx,100
+        div bx    ; ax = speed/100
+        inc ax    ; fuel used = 1 + speed/100
+        mov bx,[fuel]
+        sub bx,ax
+        jge .f
+        xor bx,bx
+.f:     mov [fuel],bx
+.nofuel:
+        cmp word [time_left],0
+        jne .c2
+        mov byte [mode_done],2
+.c2:    cmp word [fuel],0
+        jne .c3
+        mov byte [mode_done],3
+.c3:    ret
+
+; Smooth the lane-relative view between selected lane centres.
+slide_update:
+        mov ax,[lane_f]
+        mov [view_lane],ax
+        cmp word [ind_timer],0
+        je .ret
+        dec word [ind_timer]
+.ret:   ret
+
+update_steering:
+        cmp byte [steer_timer],0
+        je .center
+        dec byte [steer_timer]
+        ret
+.center:
+        cmp word [steer],0
+        je .ret
+        jl .left
+        dec word [steer]
+        ret
+.left:  inc word [steer]
+.ret:   ret
+
+hw_draw:
+        call draw_street
+        call draw_traffic
+        call draw_player_view
+        mov ax,[lane]
+        mov [plane],ax
+        call draw_timebar
+        call draw_lanepanel
+
+        call draw_drive_hud
+        call draw_dash
+        call draw_park_hint
+
+        cmp word [msg_timer],0
+        je .ret
+        mov ax,72
+        mov bx,52
+        mov cx,176
+        mov dx,14
+        mov si,BLACK
+        call rect
+        mov ax,80
+        mov bx,55
+        mov dl,RED
+        call setpos
+        mov si,s_crash
+        call print
+.ret:   ret
+
+draw_park_hint:
+        cmp byte [gear_state],'P'
+        jne .r
+        mov ax,56
+        mov bx,100
+        mov cx,208
+        mov dx,12
+        mov si,BLACK
+        call rect
+        mov si,s_hint
+        mov bx,102
+        mov dl,YELLOW
+        call center_print
+.r:     ret
+
+set_rrows:
+        mov ax,80
+        cmp byte [bike_mode],0
+        je .r
+        mov ax,113
+.r:     mov [rrows],ax
+        ret
+
+draw_street:
+        call set_rrows
+        xor bp,bp
+.sky:
+        mov ax,bp
+        mov bx,12
+        mul bx
+        mov bx,ax
+        mov al,[skyband+bp]
+        xor ah,ah
+        mov si,ax
+        mov ax,0
+        mov cx,320
+        mov dx,12
+        call rect
+        inc bp
+        cmp bp,6
+        jb .sky
+        mov ax,0
+        mov bx,72
+        mov cx,320
+        mov dx,15
+        mov si,SKY6
+        call rect
+        mov ax,146
+        mov bx,72
+        mov cx,28
+        mov dx,15
+        mov si,HAZE
+        call rect
+        call draw_skyline
+        mov ax,0
+        mov bx,87
+        mov cx,320
+        mov dx,[rrows]
+        mov si,SIDEW
+        call rect
+        call draw_road
+        call draw_buildings
+        call draw_streetlights
+        call draw_signs
+        call draw_signals
+        ret
+
+draw_skyline:
+        xor di,di
+.s:     mov ax,[sk_h+di]
+        mov bx,87
+        sub bx,ax
+        mov ax,[sk_x+di]
+        mov cx,[sk_w+di]
+        mov dx,[sk_h+di]
+        mov si,[sk_c+di]
+        call rect
+        add di,2
+        cmp di,14
+        jb .s
+        ret
+
+draw_streetlights:
+        xor bp,bp
+.lamp:
+        mov ax,[cam]
+        and ax,63
+        mov bx,bp
+        mov cl,6
+        shl bx,cl
+        add bx,104
+        sub bx,ax
+        mov ax,3200
+        xor dx,dx
+        div bx
+        sub ax,5
+        cmp ax,4
+        jae .lowok
+        jmp .next
+.lowok:
+        cmp ax,70
+        jbe .visible
+        jmp .next
+.visible:
+        mov [lamp_row],ax
+        call lanew
+        mov [lw],ax
+        xor ax,ax
+        call latx
+        mov bx,[lw]
+        shr bx,1
+        sub ax,bx
+        mov [tmp],ax
+        mov ax,[lamp_row]
+        mov cl,2
+        shr ax,cl
+        add ax,2
+        mov [lamp_off],ax
+        mov ax,[lamp_row]
+        shr ax,cl
+        add ax,5
+        mov [lamp_h],ax
+        mov bx,[lamp_row]
+        add bx,87
+        sub bx,ax
+        mov [lamp_top],bx
+        mov bx,[lamp_row]
+        add bx,87
+        mov [rowy],bx
+
+        mov ax,[tmp]
+        sub ax,[lamp_off]
+        dec ax
+        mov [lamp_x],ax
+        mov bx,[lamp_top]
+        mov cx,1
+        mov dx,[lamp_h]
+        mov si,ROAD_EDGE
+        call rect
+        mov ax,[lamp_x]
+        sub ax,1
+        mov bx,[lamp_top]
+        mov cx,3
+        mov dx,1
+        mov si,WINLT
+        call rect
+
+        mov ax,[tmp]
+        mov bx,[lw]
+        mov cl,1
+        shl bx,cl
+        add bx,[lw]
+        add ax,bx
+        add ax,[lamp_off]
+        inc ax
+        mov [lamp_x],ax
+        mov bx,[lamp_top]
+        mov cx,1
+        mov dx,[lamp_h]
+        mov si,ROAD_EDGE
+        call rect
+        mov ax,[lamp_x]
+        dec ax
+        mov bx,[lamp_top]
+        mov cx,3
+        mov dx,1
+        mov si,WINLT
+        call rect
+.next:  inc bp
+        cmp bp,5
+        jae .ldone
+        jmp .lamp
+.ldone: ret
+
+; road_edges: AX = screen row  ->  [lw] lane width, [rleft] left road edge
+road_edges:
+        call lanew
+        mov [lw],ax
+        xor ax,ax
+        call latx
+        mov bx,[lw]
+        shr bx,1
+        sub ax,bx
+        mov [rleft],ax
+        ret
+
+draw_signals:
+        mov bp,1
+.l:     call signal_one
+        inc bp
+        cmp bp,4
+        jb .l
+        ret
+
+signal_one:
+        mov ax,bp
+        mov cl,8
+        shl ax,cl
+        sub ax,[cam]
+        cmp ax,46
+        jge .c1
+        ret
+.c1:    mov bx,ax
+        mov ax,3200
+        xor dx,dx
+        div bx
+        sub ax,5
+        cmp ax,4
+        jge .c2
+        ret
+.c2:    mov [sg_row],ax
+        call road_edges
+        mov ax,[sg_row]
+        add ax,87
+        mov [sg_foot],ax
+        mov ax,[sg_row]
+        mov cl,1
+        shr ax,cl
+        add ax,12
+        mov [sg_hp],ax
+        xor dx,dx
+        mov bx,9
+        div bx
+        or ax,ax
+        jnz .ls
+        inc ax
+.ls:    mov [sg_ls],ax
+        mov ax,[fcnt]
+        mov cl,5
+        shr ax,cl
+        add ax,bp
+        add ax,bp
+        and ax,7
+        mov bx,2
+        cmp ax,6
+        jb .st
+        mov bx,1
+        je .st
+        mov bx,0
+.st:    mov [sg_state],bx
+        mov ax,[sg_row]
+        mov cl,2
+        shr ax,cl
+        add ax,6
+        mov [sg_off],ax
+        mov ax,[lw]
+        mov bx,ax
+        shl ax,1
+        add ax,bx
+        add ax,[rleft]
+        add ax,[sg_off]
+        mov [sg_px],ax
+        call sigpole
+        mov ax,[rleft]
+        sub ax,[sg_off]
+        dec ax
+        mov [sg_px],ax
+        call sigpole
+        ret
+
+sigpole:
+        mov ax,[sg_row]
+        mov cl,5
+        shr ax,cl
+        inc ax
+        mov [sg_pw],ax
+        mov bx,[sg_foot]
+        sub bx,[sg_hp]
+        mov [sg_y],bx
+        mov ax,[sg_px]
+        mov cx,[sg_pw]
+        mov dx,[sg_hp]
+        mov si,STEEL
+        call rect
+        mov ax,[sg_ls]
+        add ax,2
+        mov [sg_hw],ax
+        mov ax,[sg_pw]
+        shr ax,1
+        add ax,[sg_px]
+        mov bx,[sg_hw]
+        shr bx,1
+        sub ax,bx
+        mov [sg_x],ax
+        mov ax,[sg_ls]
+        mov bx,ax
+        shl ax,1
+        add ax,bx
+        add ax,2
+        mov [sg_hh],ax
+        mov ax,[sg_x]
+        mov bx,[sg_y]
+        mov cx,[sg_hw]
+        mov dx,[sg_hh]
+        mov si,BLACK
+        call rect
+        xor di,di
+.l:     mov ax,[sg_ls]
+        mul di
+        add ax,[sg_y]
+        inc ax
+        mov bx,ax
+        mov al,[dimcol+di]
+        cmp di,[sg_state]
+        jne .c
+        mov al,[litcol+di]
+.c:     xor ah,ah
+        mov si,ax
+        mov ax,[sg_x]
+        inc ax
+        mov cx,[sg_ls]
+        mov dx,cx
+        call rect
+        inc di
+        cmp di,3
+        jb .l
+        ret
+
+draw_signs:
+        xor bp,bp
+.sn:    mov ax,[cam]
+        and ax,127
+        mov bx,bp
+        mov cl,7
+        shl bx,cl
+        add bx,148
+        sub bx,ax
+        mov [sg_z],bx
+        mov ax,[cam]
+        mov cl,7
+        shr ax,cl
+        add ax,bp
+        and ax,1
+        mov [sg_k],ax
+        mov bx,ax
+        shl ax,1
+        add ax,bx
+        mov [sg_type],ax
+        mov word [sg_side],1
+        mov bx,[sg_z]
+        call sign_at
+        mov ax,[sg_k]
+        inc ax
+        mov [sg_type],ax
+        mov word [sg_side],0
+        mov bx,[sg_z]
+        add bx,64
+        call sign_at
+        inc bp
+        cmp bp,5
+        jae .sd
+        jmp .sn
+.sd:    ret
+
+sign_at:
+        cmp bx,46
+        jge .c1
+        ret
+.c1:    mov ax,3200
+        xor dx,dx
+        div bx
+        sub ax,5
+        cmp ax,4
+        jge .c2
+        ret
+.c2:    cmp ax,70
+        jle .c3
+        ret
+.c3:    mov [sg_row],ax
+        call road_edges
+        mov ax,[sg_row]
+        add ax,87
+        mov [sg_foot],ax
+        mov ax,[sg_row]
+        mov cl,2
+        shr ax,cl
+        mov [sg_off],ax
+        add ax,4
+        mov [sg_s],ax
+        add ax,[sg_off]
+        add ax,3
+        mov [sg_hp],ax
+        mov ax,[sg_off]
+        add ax,6
+        mov [sg_off],ax
+        cmp word [sg_side],0
+        je .left
+        mov ax,[lw]
+        mov bx,ax
+        shl ax,1
+        add ax,bx
+        add ax,[rleft]
+        add ax,[sg_off]
+        jmp .set
+.left:  mov ax,[rleft]
+        sub ax,[sg_off]
+        dec ax
+.set:   mov [sg_px],ax
+        call signpost
+        ret
+
+signpost:
+        mov ax,[sg_row]
+        mov cl,5
+        shr ax,cl
+        inc ax
+        mov [sg_pw],ax
+        mov bx,[sg_foot]
+        sub bx,[sg_hp]
+        mov [sg_y],bx
+        mov ax,[sg_px]
+        mov cx,[sg_pw]
+        mov dx,[sg_hp]
+        mov si,STEEL
+        call rect
+        mov ax,[sg_pw]
+        shr ax,1
+        add ax,[sg_px]
+        mov bx,[sg_s]
+        shr bx,1
+        sub ax,bx
+        mov [sg_x],ax
+        mov bx,[sg_type]
+        or bx,bx
+        jnz .a
+        call sg_noent
+        ret
+.a:     cmp bx,3
+        jne .b
+        call sg_ped
+        ret
+.b:     call sg_glyph
+        ret
+
+sg_box:
+        mov ax,[sg_x]
+        mov bx,[sg_y]
+        mov cx,[sg_s]
+        mov dx,cx
+        call rect
+        ret
+
+sg_dot:
+        mov ax,[sg_s]
+        xor dx,dx
+        mov bx,3
+        div bx
+        or ax,ax
+        jnz .t
+        inc ax
+.t:     mov cx,ax
+        mov dx,ax
+        mov bx,[sg_y]
+        add bx,ax
+        add ax,[sg_x]
+        call rect
+        ret
+
+sg_noent:
+        mov si,RED
+        call sg_box
+        mov ax,[sg_s]
+        xor dx,dx
+        mov bx,5
+        div bx
+        or ax,ax
+        jnz .s1
+        inc ax
+.s1:    mov dx,ax
+        mov bx,[sg_s]
+        sub bx,ax
+        shr bx,1
+        add bx,[sg_y]
+        mov ax,[sg_s]
+        mov cl,3
+        shr ax,cl
+        inc ax
+        mov cx,[sg_s]
+        sub cx,ax
+        sub cx,ax
+        add ax,[sg_x]
+        mov si,WHITE
+        call rect
+        ret
+
+sg_ped:
+        mov si,SIGNB
+        call sg_box
+        mov ax,[sg_s]
+        mov cl,3
+        shr ax,cl
+        or ax,ax
+        jnz .p1
+        inc ax
+.p1:    mov [sg_b],ax
+        mov bx,ax
+        shl ax,1
+        shl ax,1
+        add ax,bx
+        mov bx,[sg_s]
+        sub bx,ax
+        shr bx,1
+        add bx,[sg_y]
+        mov [sg_y2],bx
+        mov word [sg_i],0
+.p2:    mov ax,[sg_i]
+        shl ax,1
+        mul word [sg_b]
+        add ax,[sg_y2]
+        mov bx,ax
+        mov ax,[sg_s]
+        mov cl,3
+        shr ax,cl
+        mov cx,[sg_s]
+        mov dx,ax
+        shl dx,1
+        sub cx,dx
+        add ax,[sg_x]
+        mov dx,[sg_b]
+        mov si,WHITE
+        call rect
+        inc word [sg_i]
+        cmp word [sg_i],3
+        jb .p2
+        ret
+
+sg_glyph:
+        mov si,SIGNB
+        call sg_box
+        mov byte [sg_ch],'P'
+        cmp word [sg_type],1
+        je .g
+        mov byte [sg_ch],'^'
+.g:     cmp word [sg_s],10
+        jb .dot
+        mov ax,[sg_s]
+        sub ax,8
+        shr ax,1
+        add ax,[sg_x]
+        mov bx,[sg_s]
+        sub bx,8
+        shr bx,1
+        add bx,[sg_y]
+        mov dl,WHITE
+        call setpos
+        mov al,[sg_ch]
+        call put_char
+        ret
+.dot:   mov si,WHITE
+        call sg_dot
+        ret
+
+draw_road:
+        xor bp,bp
+.row:
+        mov ax,bp
+        call lanew
+        mov [lw],ax
+        xor ax,ax
+        call latx
+        mov bx,[lw]
+        shr bx,1
+        sub ax,bx
+        mov [rleft],ax
+        mov ax,bp
+        add ax,87
+        mov [rowy],ax
+
+        mov ax,[rleft]
+        mov bx,[rowy]
+        mov cx,[lw]
+        mov dx,cx
+        shl cx,1
+        add cx,dx
+        mov [rwid],cx
+        mov dx,1
+        mov si,ROAD
+        call rect
+
+        mov ax,[rleft]
+        mov bx,[rowy]
+        mov cx,2
+        mov dx,1
+        mov si,ROADMARK
+        call rect
+        mov ax,[rleft]
+        add ax,[rwid]
+        sub ax,2
+        mov bx,[rowy]
+        mov cx,2
+        mov dx,1
+        mov si,ROADMARK
+        call rect
+
+        mov ax,[rleft]
+        sub ax,4
+        mov bx,[rowy]
+        mov cx,2
+        mov dx,1
+        mov si,ROAD_EDGE
+        call rect
+        mov ax,[rleft]
+        sub ax,2
+        mov bx,[rowy]
+        mov cx,2
+        mov dx,1
+        mov si,CWHITE
+        call rect
+        mov ax,[rleft]
+        add ax,[rwid]
+        mov bx,[rowy]
+        mov cx,2
+        mov dx,1
+        mov si,CWHITE
+        call rect
+        mov ax,[rleft]
+        add ax,[rwid]
+        add ax,2
+        mov bx,[rowy]
+        mov cx,2
+        mov dx,1
+        mov si,ROAD_EDGE
+        call rect
+
+        mov ax,3200
+        xor dx,dx
+        mov bx,bp
+        add bx,5
+        div bx
+        add ax,[cam]
+        mov [rdep],ax
+        and ax,255
+        cmp ax,12
+        jae .nozeb
+        call draw_zebra
+        jmp .nodash
+.nozeb: cmp ax,248
+        jb .dashes
+        cmp ax,251
+        jae .dashes
+        mov ax,[rleft]
+        mov bx,[rowy]
+        mov cx,[rwid]
+        mov dx,1
+        mov si,WHITE
+        call rect
+.dashes:
+        mov ax,[rdep]
+        test ax,8
+        jnz .nodash
+        mov ax,[lw]
+        mov cl,5
+        shr ax,cl
+        inc ax
+        mov [lnw],ax
+        mov ax,[rleft]
+        add ax,[lw]
+        mov bx,[rowy]
+        mov cx,[lnw]
+        mov dx,1
+        mov si,ROADMARK
+        call rect
+        mov ax,[rleft]
+        add ax,[lw]
+        add ax,[lw]
+        mov bx,[rowy]
+        mov cx,[lnw]
+        mov dx,1
+        mov si,ROADMARK
+        call rect
+.nodash:
+        inc bp
+        cmp bp,[rrows]
+        jae .out
+        jmp .row
+.out:   ret
+
+; zebra stripes across the whole road on the current row
+draw_zebra:
+        mov ax,[lw]
+        mov cl,3
+        shr ax,cl
+        inc ax
+        mov [zw],ax
+        mov ax,[lw]
+        mov cl,2
+        shr ax,cl
+        cmp ax,2
+        jae .zs
+        mov ax,2
+.zs:    mov [zs],ax
+        mov word [ee],0
+.z:     mov ax,[ee]
+        mul word [zs]
+        add ax,[rleft]
+        mov bx,[rowy]
+        mov cx,[zw]
+        mov dx,1
+        mov si,WHITE
+        call rect
+        inc word [ee]
+        cmp word [ee],12
+        jb .z
+        ret
+
+draw_buildings:
+        mov ax,8
+        sub ax,[view_lane]
+        mov bx,18
+        sub bx,ax
+        mov [st_dl],bx
+        add ax,18
+        mov [st_dr],ax
+        mov word [st_k],0
+.l:     mov ax,[st_k]
+        mov [st_x],ax
+        mov ax,152
+        sub ax,[st_k]
+        mov bx,18
+        mul bx
+        div word [st_dl]
+        mov word [st_ph],0
+        call wall_col
+        mov ax,312
+        sub ax,[st_k]
+        mov [st_x],ax
+        sub ax,160
+        mov bx,18
+        mul bx
+        div word [st_dr]
+        mov word [st_ph],120
+        call wall_col
+        add word [st_k],8
+        cmp word [st_k],144
+        jbe .l
+        ret
+
+wall_col:
+        cmp ax,20
+        jb .r
+        mov [st_s],ax
+        mov bx,ax
+        mov ax,8000
+        xor dx,dx
+        div bx
+        mov [st_dep],ax
+        mov ax,[st_s]
+        sub ax,12
+        shl ax,1
+        xor dx,dx
+        mov bx,5
+        div bx
+        add ax,87
+        mov [st_yb],ax
+        call strip
+.r:     ret
+strip:
+        mov ax,[st_dep]
+        add ax,[cam]
+        add ax,[st_ph]
+        xor dx,dx
+        mov bx,240
+        div bx
+        and ax,7
+        mov [st_b],ax
+        mov [st_u],dx
+        mov bx,ax
+        cmp word [st_ph],0
+        je .sunlit
+        mov al,[bshade+bx]
+        jmp .wallcol
+.sunlit:
+        mov al,[bcol+bx]
+.wallcol:
+        mov ah,al
+        mov [st_col],ax
+        shl bx,1
+        mov ax,[bhf+bx]
+        mul word [st_s]
+        mov cl,4
+        shr ax,cl
+        mov [st_hp],ax
+        mov ax,[st_yb]
+        sub ax,[st_hp]
+        jge .t1
+        xor ax,ax
+.t1:    mov [st_ytop],ax
+        cmp word [st_u],4
+        jae .body
+        mov ax,PAIR(EDGE)
+        mov [st_col],ax
+.body:  mov ax,[st_ytop]
+        mov bx,320
+        mul bx
+        add ax,[st_x]
+        mov di,ax
+        mov cx,[st_yb]
+        sub cx,[st_ytop]
+        inc cx
+        mov ax,[st_col]
+        call vfill
+        cmp word [st_u],4
+        jae .roof
+        jmp .ret
+.roof:  mov ax,[st_ytop]
+        mov bx,320
+        mul bx
+        add ax,[st_x]
+        mov di,ax
+        mov cx,2
+        mov ax,PAIR(MARK2)
+        call vfill
+.shop:  mov ax,[st_s]
+        mov cl,3
+        shr ax,cl
+        inc ax
+        mov [st_wh],ax
+        mov bx,[st_yb]
+        sub bx,ax
+        inc bx
+        mov [st_ysh],bx
+        mov ax,bx
+        mov bx,320
+        mul bx
+        add ax,[st_x]
+        mov di,ax
+        mov cx,[st_wh]
+        mov ax,PAIR(SHOP)
+        call vfill
+        mov ax,[st_wh]
+        shr ax,1
+        inc ax
+        mov [st_aw],ax
+        mov bx,[st_ysh]
+        sub bx,ax
+        mov ax,bx
+        mov bx,320
+        mul bx
+        add ax,[st_x]
+        mov di,ax
+        mov cx,[st_aw]
+        mov bx,[st_b]
+        mov al,[awntab+bx]
+        mov ah,al
+        call vfill
+        mov word [st_far],0
+        cmp word [st_s],68
+        jae .near
+        mov word [st_far],1
+        test word [st_x],8
+        jnz .w2
+        jmp .ret
+.near:  mov ax,[st_u]
+        and ax,15
+        cmp ax,4
+        jae .w1
+        jmp .ret
+.w1:    cmp ax,11
+        jbe .w2
+        jmp .ret
+.w2:    mov ax,[st_s]
+        mov cl,2
+        shr ax,cl
+        mov [st_fp],ax
+        mov ax,[st_s]
+        mov cl,3
+        shr ax,cl
+        or ax,ax
+        jnz .w3
+        mov ax,1
+.w3:    mov [st_wh],ax
+        mov word [st_f],1
+.fl:    mov ax,[st_f]
+        mul word [st_fp]
+        mov bx,[st_yb]
+        sub bx,ax
+        mov ax,bx
+        sub ax,[st_wh]
+        jg .f1
+        jmp .ret
+.f1:    cmp ax,[st_ytop]
+        jg .f2
+        jmp .ret
+.f2:    mov [st_wt],ax
+        mov ax,[st_f]
+        mov bx,ax
+        shl ax,1
+        add ax,bx
+        mov bx,[st_b]
+        add ax,bx
+        add ax,bx
+        mov bx,[st_u]
+        mov cl,4
+        shr bx,cl
+        cmp word [st_far],0
+        je .addu
+        mov bx,[st_x]
+        shr bx,cl
+.addu:  add ax,bx
+        and ax,3
+        mov bx,PAIR(WINDK)
+        jnz .wc
+        mov bx,PAIR(WINLT)
+.wc:    mov [st_wc],bx
+        call win_near
+        inc word [st_f]
+        jmp .fl
+.ret:   ret
+
+win_near:
+        mov ax,[st_x]
+        inc ax
+        mov bx,[st_wt]
+        mov cx,6
+        mov dx,[st_wh]
+        mov si,[st_wc]
+        and si,00FFh
+        call rect
+        mov ax,[st_x]
+        inc ax
+        mov bx,[st_wt]
+        add bx,[st_wh]
+        mov cx,6
+        mov dx,1
+        mov si,EDGE
+        call rect
+        ret
+
+win_far:
+        mov ax,[st_x]
+        mov bx,[st_wt]
+        mov cx,8
+        mov dx,[st_wh]
+        mov si,[st_wc]
+        and si,00FFh
+        cmp si,WINLT
+        jne .d
+        mov si,WINFAR
+.d:     call rect
+        ret
+
+; vfill: write CX rows of an 8-pixel wide facade panel at DI, colour in AX
+vfill:
+        cmp cx,0
+        jle .e
+        push es
+        mov es,[bufseg]
+.l:     mov [es:di],ax
+        mov [es:di+2],ax
+        mov [es:di+4],ax
+        mov [es:di+6],ax
+        add di,320
+        loop .l
+        pop es
+.e:     ret
+
+draw_traffic:
+        mov word [vlim],0FFFFh
+.pick:
+        xor di,di
+        xor bx,bx
+        mov si,0FFFFh
+.scan:  mov ax,[car_z+di]
+        cmp ax,[vlim]
+        jae .nx
+        cmp ax,bx
+        jbe .nx
+        mov bx,ax
+        mov si,di
+.nx:    add di,2
+        cmp di,NVEH*2
+        jb .scan
+        cmp si,0FFFFh
+        je .done
+        mov [vlim],bx
+        mov [vcur],si
+        cmp bx,400
+        ja .pick
+        cmp bx,40
+        jb .pick
+        mov ax,3200
+        xor dx,dx
+        div bx
+        sub ax,5
+        cmp ax,3
+        jl .pick
+        cmp ax,76
+        jbe .r
+        mov ax,76
+.r:     mov di,[vcur]
+        mov bx,[car_lane+di]
+        mov si,[car_col+di]
+        mov [ccol],si
+        mov si,[car_type+di]
+        call draw_veh
+        jmp .pick
+.done:  ret
+
+draw_veh:
+        or si,si
+        jnz .o
+        call draw_car
+        ret
+.o:     call veh_setup
+        shl si,1
+        mov di,[vtabs+si-2]
+        call draw_tab
+        ret
+
+veh_setup:
+        mov [car_row],ax
+        mov [car_slot],bx
+        call lanew
+        mov [lw],ax
+        mov ax,[car_slot]
+        call latx
+        mov [car_cx],ax
+        mov ax,[car_row]
+        add ax,87
+        mov [car_yb],ax
+        ret
+
+sc0:
+        push cx
+        push dx
+        mov ax,[lw]
+        mul bx
+        mov cl,5
+        shr ax,cl
+        pop dx
+        pop cx
+        ret
+sc:
+        call sc0
+        or ax,ax
+        jnz .o
+        inc ax
+.o:     ret
+
+draw_tab:
+.e:     cmp byte [di+1],0
+        je .done
+        mov al,[di]
+        cbw
+        imul word [lw]
+        mov cl,5
+        sar ax,cl
+        add ax,[car_cx]
+        mov [vx],ax
+        xor bh,bh
+        mov bl,[di+1]
+        call sc
+        mov [vw],ax
+        xor bh,bh
+        mov bl,[di+2]
+        call sc0
+        mov [vyb],ax
+        xor bh,bh
+        mov bl,[di+3]
+        call sc
+        mov dx,ax
+        mov bx,[car_yb]
+        sub bx,[vyb]
+        sub bx,dx
+        mov al,[di+4]
+        xor ah,ah
+        cmp al,0FFh
+        jne .c
+        mov ax,[ccol]
+.c:     mov si,ax
+        mov ax,[vx]
+        mov cx,[vw]
+        call rect
+        add di,5
+        jmp .e
+.done:  ret
+
+draw_player_view:
+        cmp byte [bike_mode],0
+        jne .bike
+        call draw_cockpit
+        ret
+.bike:  call draw_player_bike
+        ret
+
+draw_player_bike:
+        mov ax,76
+        call lanew
+        mov [lw],ax
+        mov ax,[lane_f]
+        sub ax,[view_lane]
+        imul word [lw]
+        mov cl,3
+        sar ax,cl
+        add ax,160
+        mov [car_cx],ax
+        mov ax,[car_cx]
+        sub ax,4
+        mov bx,155
+        mov cx,8
+        mov dx,10
+        mov si,BLACK
+        call rect
+        mov ax,[car_cx]
+        sub ax,2
+        mov bx,156
+        mov cx,4
+        mov dx,8
+        mov si,DGRAY
+        call rect
+        mov ax,[car_cx]
+        sub ax,5
+        mov bx,147
+        mov cx,10
+        mov dx,9
+        mov si,CTEAL
+        call rect
+        mov ax,[car_cx]
+        sub ax,7
+        mov bx,137
+        mov cx,14
+        mov dx,12
+        mov si,CBLUE
+        call rect
+        mov ax,[car_cx]
+        mov [dcx],ax
+        mov word [dcy],136
+        mov word [dr],5
+        mov word [dtp],sq9
+        mov word [dcol],BLACK
+        call disk
+        mov ax,[car_cx]
+        sub ax,10
+        mov bx,146
+        mov cx,20
+        mov dx,2
+        mov si,BLACK
+        call rect
+        mov ax,[car_cx]
+        sub ax,2
+        mov bx,155
+        mov cx,4
+        mov dx,2
+        mov si,TAIL
+        call rect
+        cmp byte [braking],0
+        je .nb
+        mov ax,[car_cx]
+        sub ax,3
+        mov bx,154
+        mov cx,6
+        mov dx,3
+        mov si,SIGR
+        call rect
+.nb:    ret
+
+; PARKING LEVEL
