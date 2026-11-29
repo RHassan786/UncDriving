@@ -2598,7 +2598,20 @@ clear_ground:
         call rect
         ret
 
-
+draw_cockpit:
+        mov ax,0
+        mov bx,140
+        mov cx,320
+        mov dx,3
+        mov si,PANEL2
+        call rect
+        mov ax,0
+        mov bx,143
+        mov cx,320
+        mov dx,2
+        mov si,STEEL
+        call rect
+        ret
 
 draw_dash:
         cmp byte [bike_mode],0
