@@ -3555,6 +3555,10 @@ plot2:
         dec bx
         ret
 
+
+
+
+
 needle:
         mov ax,[nr0]
         mov [nr],ax
