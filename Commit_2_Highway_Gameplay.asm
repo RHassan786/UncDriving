@@ -1480,7 +1480,8 @@ draw_traffic:
         cmp ax,76
         jbe .r
         mov ax,76
-.r:     mov di,[vcur]
+.r:     sub ax,2
+        mov di,[vcur]
         mov bx,[car_lane+di]
         mov si,[car_col+di]
         mov [ccol],si
