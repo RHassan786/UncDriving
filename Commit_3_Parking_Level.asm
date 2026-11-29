@@ -4,8 +4,7 @@
 cpu 8086
 bits 16
 org 100h
-
-        jmp start
+jmp start
 
 %define PAIR(c) ((c)*257)    ; same colour in both bytes of a word
 
